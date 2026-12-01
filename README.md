@@ -13,7 +13,7 @@ VON Network is published as two independent Docker images:
 
 - **`von-network-base`**: The core Indy node network container. This is a lightweight image containing only the dependencies needed to run Indy validator nodes. It does not include the web server or ledger browser components.
 
-- **`von-network-webserver`**: The web server and ledger browser container. This image is built on top of `von-network-base` and adds the additional dependencies needed to run the web UI and API (aiohttp, aiohttp-jinja2, aiosqlite, etc.). Use this image when you need the ledger browser and status monitoring UI.
+- **`von-network-webserver`**: The web server and ledger browser container, independently based on Python 3.15.2 slim with Bash for the startup scripts. Debian slim is used instead of Alpine because Indy VDR's published Linux wheels require glibc rather than musl. This image includes the dependencies needed to run the web UI and API (aiohttp, aiohttp-jinja2, aiosqlite, etc.). Use this image when you need the ledger browser and status monitoring UI.
 
 Both images are built from the `Dockerfile` and `Dockerfile.webserver` respectively and are automatically published to the GitHub Container Registry (ghcr.io). The `von-network-base` image can be used independently for node-only deployments, while `von-network-webserver` can be used for deployments that need the browser interface.
 
@@ -85,7 +85,7 @@ Note that it takes some time to get the transactions and status from the network
 
 You can run the web server/ledger browser on its own, and point to another Indy/Sovrin network.
 
-1. Install python and pip (recommend to use a virtual environment such as virtualenv)
+1. Install Python 3.15.2 and pip (a virtual environment is recommended). The Indy node runtime is unchanged.
 
 2. Download this repository:
 
@@ -94,10 +94,10 @@ git clone https://github.com/bcgov/von-network.git
 cd von-network
 ```
 
-3. If using virtualenv, setup a virtual environment and activate it:
+3. Set up a virtual environment and activate it:
 
 ```bash
-virtualenv --python=python3.6 venv
+python3.15 -m venv venv
 source venv/bin/activate
 ```
 
@@ -131,6 +131,12 @@ For example to connect to the STN:
 
 ```bash
 GENESIS_URL=https://raw.githubusercontent.com/sovrin-foundation/sovrin/master/sovrin/pool_transactions_sandbox_genesis LEDGER_SEED=000000000000000000000IanCostanzo PORT=9000 python -m server.server
+```
+
+Run the web server compatibility tests after installing its requirements:
+
+```bash
+python -W default -m unittest server.test_webserver -v
 ```
 
 ## Running the Network on a VPS

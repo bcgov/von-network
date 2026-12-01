@@ -1,6 +1,6 @@
 import asyncio
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -14,7 +14,7 @@ from aiohttp import web
 
 # Import utils from the path relative anchor.py (this file).
 sys.path.insert(1, os.path.realpath(os.path.dirname(__file__)))
-from utils import env_bool
+from utils import env_bool, run_thread
 
 from .anchor import (
     AnchorHandle,
@@ -75,6 +75,7 @@ INDY_SCAN_TEXT = os.getenv("INDY_SCAN_TEXT") or os.getenv("INDY_SCAN_URL")
 
 APP = web.Application()
 aiohttp_jinja2.setup(APP, loader=jinja2.FileSystemLoader("./static"))
+BACKGROUND_TASKS = web.AppKey("background_tasks", dict[str, asyncio.Task[None]])
 
 BASE_ROUTES = web.RouteTableDef()
 LEDGER_BROWSER_ROUTES = web.RouteTableDef()
@@ -108,15 +109,12 @@ class ValidatorStatusCache:
             self._refresh_lock = asyncio.Lock()
         async with self._refresh_lock:
             validators = await TRUST_ANCHOR.validator_info()
-            loop = asyncio.get_event_loop()
-            validators_json, text = await loop.run_in_executor(
-                None, render_validator_status, validators
-            )
+            validators_json, text = await run_thread(render_validator_status, validators)
             self.snapshot = {
                 "validators": validators,
                 "validators_json": validators_json,
                 "text": text,
-                "updated_at": datetime.utcnow(),
+                "updated_at": datetime.now(timezone.utc),
             }
 
 
@@ -212,9 +210,9 @@ async def status(request):
         snapshot = VALIDATOR_STATUS_CACHE.snapshot
         if snapshot is None:
             return not_ready_json()
-        age = (datetime.utcnow() - snapshot["updated_at"]).total_seconds()
+        age = (datetime.now(timezone.utc) - snapshot["updated_at"]).total_seconds()
         status["validators_updated_at"] = (
-            snapshot["updated_at"].isoformat() + "Z"
+            snapshot["updated_at"].isoformat().replace("+00:00", "Z")
         )
         status["validators_age_seconds"] = int(age)
         status["validators_stale"] = age > VALIDATOR_STATUS_MAX_AGE
@@ -438,13 +436,14 @@ async def initialize_anchor(app):
     await TRUST_ANCHOR.open()
     LOGGER.info("--- Trust anchor initialized ---")
     if not TRUST_ANCHOR.anonymous:
-        app["validator_status_task"] = app.loop.create_task(
+        app[BACKGROUND_TASKS]["validator_status_task"] = asyncio.create_task(
             refresh_validator_status()
         )
 
 
 async def boot(app):
-    init = app["anchor_init"] = app.loop.create_task(initialize_anchor(app))
+    tasks = app[BACKGROUND_TASKS] = {}
+    init = tasks["anchor_init"] = asyncio.create_task(initialize_anchor(app))
 
     def log_initialization_error(task):
         if task.cancelled():
@@ -461,7 +460,7 @@ async def boot(app):
 
 async def cleanup(app):
     for name in ("validator_status_task", "anchor_init"):
-        task = app.get(name)
+        task = app[BACKGROUND_TASKS].get(name)
         if task is not None and not task.done():
             task.cancel()
             try:

@@ -12,4 +12,4 @@ def is_int(val):
 
 
 async def run_thread(fn, *args):
-    return await asyncio.get_event_loop().run_in_executor(None, fn, *args)
+    return await asyncio.get_running_loop().run_in_executor(None, fn, *args)

@@ -340,7 +340,7 @@ class AnchorHandle:
 
             if ENABLE_LEDGER_CACHE is True:
                 LOGGER.info("Ledger cache enabled, initializing cache ...")
-                asyncio.get_event_loop().create_task(self.init_cache())
+                asyncio.create_task(self.init_cache())
             else:
                 LOGGER.info("Ledger cache disabled, skipping initialization.")
 
@@ -537,7 +537,7 @@ class AnchorHandle:
         for ledger_type in LedgerType:
             await self.sync_ledger_cache(ledger_type, True)
         LOGGER.info("Finished cache init")
-        asyncio.get_event_loop().create_task(self.maintain_cache())
+        asyncio.create_task(self.maintain_cache())
 
     async def maintain_cache(self):
         while True:
@@ -905,6 +905,8 @@ class LedgerCache:
     async def add_txn(
         self, ledger_type: LedgerType, seq_no, txn_id, added, value: str, latest=False
     ):
+        if isinstance(added, datetime):
+            added = added.isoformat(" ")
         txn_type, terms, ledger_size = txn_extract_terms(value)
         terms_id = None
         if terms:
