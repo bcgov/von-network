@@ -1,6 +1,6 @@
 import asyncio
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -14,7 +14,7 @@ from aiohttp import web
 
 # Import utils from the path relative anchor.py (this file).
 sys.path.insert(1, os.path.realpath(os.path.dirname(__file__)))
-from utils import env_bool
+from utils import env_bool, run_thread
 
 from .anchor import (
     AnchorHandle,
@@ -39,6 +39,23 @@ LOGGER.info("DISPLAY_LEDGER_STATE is set to %s", DISPLAY_LEDGER_STATE)
 ENABLE_BROWSER_ROUTES = env_bool("ENABLE_BROWSER_ROUTES", "True")
 LOGGER.info("ENABLE_BROWSER_ROUTES is set to %s", ENABLE_BROWSER_ROUTES)
 
+VALIDATOR_STATUS_REFRESH_INTERVAL = int(
+    os.getenv("VALIDATOR_STATUS_REFRESH_INTERVAL", "300")
+)
+VALIDATOR_STATUS_MAX_AGE = int(
+    os.getenv(
+        "VALIDATOR_STATUS_MAX_AGE",
+        str(VALIDATOR_STATUS_REFRESH_INTERVAL * 3),
+    )
+)
+VALIDATOR_STATUS_RETRY_DELAY = int(os.getenv("VALIDATOR_STATUS_RETRY_DELAY", "30"))
+if (
+    VALIDATOR_STATUS_REFRESH_INTERVAL <= 0
+    or VALIDATOR_STATUS_MAX_AGE <= 0
+    or VALIDATOR_STATUS_RETRY_DELAY <= 0
+):
+    raise ValueError("Validator status cache intervals must be greater than zero")
+
 LEDGER_INSTANCE_NAME = os.getenv("LEDGER_INSTANCE_NAME", "Ledger Browser")
 LOGGER.info('LEDGER_INSTANCE_NAME is set to "%s"', LEDGER_INSTANCE_NAME)
 
@@ -58,12 +75,70 @@ INDY_SCAN_TEXT = os.getenv("INDY_SCAN_TEXT") or os.getenv("INDY_SCAN_URL")
 
 APP = web.Application()
 aiohttp_jinja2.setup(APP, loader=jinja2.FileSystemLoader("./static"))
+BACKGROUND_TASKS = web.AppKey("background_tasks", dict[str, asyncio.Task[None]])
 
 BASE_ROUTES = web.RouteTableDef()
 LEDGER_BROWSER_ROUTES = web.RouteTableDef()
 DID_REGISTRATION_ROUTES = web.RouteTableDef()
 
 TRUST_ANCHOR = AnchorHandle()
+
+
+def render_validator_status(validators):
+    validators_json = json.dumps(validators, indent=2, sort_keys=True)
+    text = []
+    for node in validators:
+        text.extend(
+            [
+                node["Node_info"]["Name"],
+                "",
+                yaml.dump(node, Dumper=YAML_DUMPER),
+                "",
+            ]
+        )
+    return validators_json, "\n".join(text)
+
+
+class ValidatorStatusCache:
+    def __init__(self):
+        self.snapshot = None
+        self._refresh_lock = None
+
+    async def refresh(self):
+        if self._refresh_lock is None:
+            self._refresh_lock = asyncio.Lock()
+        async with self._refresh_lock:
+            validators = await TRUST_ANCHOR.validator_info()
+            validators_json, text = await run_thread(render_validator_status, validators)
+            self.snapshot = {
+                "validators": validators,
+                "validators_json": validators_json,
+                "text": text,
+                "updated_at": datetime.now(timezone.utc),
+            }
+
+
+VALIDATOR_STATUS_CACHE = ValidatorStatusCache()
+
+
+try:
+    YAML_DUMPER = yaml.CSafeDumper
+except AttributeError:
+    YAML_DUMPER = yaml.SafeDumper
+
+
+async def refresh_validator_status():
+    while True:
+        try:
+            await VALIDATOR_STATUS_CACHE.refresh()
+            delay = VALIDATOR_STATUS_REFRESH_INTERVAL
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOGGER.exception("Error refreshing validator status")
+            delay = VALIDATOR_STATUS_RETRY_DELAY
+        await asyncio.sleep(delay)
+
 
 @BASE_ROUTES.get("/")
 @aiohttp_jinja2.template("index.html")
@@ -107,6 +182,23 @@ def json_response(data, status=200, **kwargs):
     return web.Response(status=status, **kwargs)
 
 
+def cached_validator_json_response(data, validators_json):
+    fields = []
+    for key in sorted(set(data).union(["validators"])):
+        if key == "validators":
+            value = validators_json.replace("\n", "\n  ")
+        else:
+            value = json.dumps(data[key], indent=2, sort_keys=True)
+            value = value.replace("\n", "\n  ")
+        fields.append('  {}: {}'.format(json.dumps(key), value))
+    body = "{\n" + ",\n".join(fields) + "\n}"
+    return web.Response(
+        text=body,
+        content_type="application/json",
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
+
+
 def not_ready_json():
     return web.json_response(data={"detail": "Not ready"}, status=503)
 
@@ -115,34 +207,25 @@ def not_ready_json():
 async def status(request):
     status = TRUST_ANCHOR.public_config
     if status["ready"] and not status["anonymous"] and request.query.get("validators"):
-        try:
-            status["validators"] = await TRUST_ANCHOR.validator_info()
-        except NotReadyException:
+        snapshot = VALIDATOR_STATUS_CACHE.snapshot
+        if snapshot is None:
             return not_ready_json()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            LOGGER.exception("Error retrieving validator info")
-            status["validators"] = None
+        age = (datetime.now(timezone.utc) - snapshot["updated_at"]).total_seconds()
+        status["validators_updated_at"] = (
+            snapshot["updated_at"].isoformat().replace("+00:00", "Z")
+        )
+        status["validators_age_seconds"] = int(age)
+        status["validators_stale"] = age > VALIDATOR_STATUS_MAX_AGE
+        return cached_validator_json_response(status, snapshot["validators_json"])
     return json_response(status)
 
 
 @BASE_ROUTES.get("/status/text")
 async def status_text(request):
-    try:
-        response = await TRUST_ANCHOR.validator_info()
-    except NotReadyException:
+    snapshot = VALIDATOR_STATUS_CACHE.snapshot
+    if not TRUST_ANCHOR.ready or TRUST_ANCHOR.anonymous or snapshot is None:
         return not_ready_json()
-
-    text = []
-    for node in response:
-        id = node["Node_info"]["Name"]
-        text.append(id)
-        text.append("")
-        text.append(yaml.dump(node))
-        text.append("")
-
-    return web.Response(text="\n".join(text))
+    return web.Response(text=snapshot["text"])
 
 
 @LEDGER_BROWSER_ROUTES.get("/ledger/{ledger_name}")
@@ -348,12 +431,42 @@ async def register(request):
     return json_response({"seed": seed, "did": did, "verkey": verkey})
 
 
-async def boot(app):
+async def initialize_anchor(app):
     LOGGER.info("Creating trust anchor...")
-    init = app["anchor_init"] = app.loop.create_task(TRUST_ANCHOR.open())
-    init.add_done_callback(
-        lambda _task: LOGGER.info("--- Trust anchor initialized ---")
-    )
+    await TRUST_ANCHOR.open()
+    LOGGER.info("--- Trust anchor initialized ---")
+    if not TRUST_ANCHOR.anonymous:
+        app[BACKGROUND_TASKS]["validator_status_task"] = asyncio.create_task(
+            refresh_validator_status()
+        )
+
+
+async def boot(app):
+    tasks = app[BACKGROUND_TASKS] = {}
+    init = tasks["anchor_init"] = asyncio.create_task(initialize_anchor(app))
+
+    def log_initialization_error(task):
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error:
+            LOGGER.error(
+                "Trust anchor initialization failed",
+                exc_info=(type(error), error, error.__traceback__),
+            )
+
+    init.add_done_callback(log_initialization_error)
+
+
+async def cleanup(app):
+    for name in ("validator_status_task", "anchor_init"):
+        task = app[BACKGROUND_TASKS].get(name)
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 if __name__ == "__main__":
@@ -374,6 +487,7 @@ if __name__ == "__main__":
         del DID_REGISTRATION_ROUTES
 
     APP.on_startup.append(boot)
+    APP.on_cleanup.append(cleanup)
     LOGGER.info("Running webserver...")
     PORT = int(os.getenv("PORT", "8000"))
     web.run_app(APP, host="0.0.0.0", port=PORT)

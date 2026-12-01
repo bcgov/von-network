@@ -1,5 +1,6 @@
 docker-compose.yml
 Dockerfile
+Dockerfile.webserver
 LICENSE
 manage
 README.md

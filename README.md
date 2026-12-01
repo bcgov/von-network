@@ -7,6 +7,16 @@ A portable development level Indy Node network, including a Ledger Browser. The 
 
 `von-network` is being developed as part of the Verifiable Organizations Network (VON). For more information on VON see https://vonx.io.  Even, better - join in with what we are doing and contribute to VON, Aries and Indy communities.
 
+## Docker Images
+
+VON Network is published as two independent Docker images:
+
+- **`von-network-base`**: The core Indy node network container. This is a lightweight image containing only the dependencies needed to run Indy validator nodes. It does not include the web server or ledger browser components.
+
+- **`von-network-webserver`**: The web server and ledger browser container, independently based on Python 3.15.2 slim with Bash for the startup scripts. Debian slim is used instead of Alpine because Indy VDR's published Linux wheels require glibc rather than musl. This image includes the dependencies needed to run the web UI and API (aiohttp, aiohttp-jinja2, aiosqlite, etc.). Use this image when you need the ledger browser and status monitoring UI.
+
+Both images are built from the `Dockerfile` and `Dockerfile.webserver` respectively and are automatically published to the GitHub Container Registry (ghcr.io). The `von-network-base` image can be used independently for node-only deployments, while `von-network-webserver` can be used for deployments that need the browser interface.
+
 # VON Network is Not a Production Level Indy Node Network
 
 VON Network is not a production level Indy Node network.  It was designed as a provisional network for development and testing purposes only.  It provides you with an exceptionally simple way to spin up an Indy Node network, but is lacking many of the features and safeguards needed for a production level network.
@@ -22,6 +32,7 @@ With the Ledger Browser (for example: [http://greenlight.bcovrin.vonx.io/](http:
 - The three ledger's of an Indy Network - Domain, Pool and Config (click the respective links)
 - The Genesis Transactions for the Indy Network instance.
   - In an Indy Agent, use the URL `<server>/genesis` to GET the genesis file to use in initializing the Agent.
+  - Genesis transactions are cached when the server starts. Restart the server after changing the pool's genesis data.
 
 By using the "Authenticate a new DID" part of the UI or posting the appropriate JSON to the VON-Network API (see an example script [here](https://github.com/bcgov/von-agent-template/blob/d1abcbeaa299ce6149570349848bb51716752457/init.sh#L90)), a new DID can be added to the Ledger. A known and published *Trust Anchor* DID is used to write the new DID to the Ledger.  This operation would not be permitted in this way on the Sovrin Main Network. However, it is a useful mechanism on sandbox Indy Networks used for testing.
 
@@ -74,7 +85,7 @@ Note that it takes some time to get the transactions and status from the network
 
 You can run the web server/ledger browser on its own, and point to another Indy/Sovrin network.
 
-1. Install python and pip (recommend to use a virtual environment such as virtualenv)
+1. Install Python 3.15.2 and pip (a virtual environment is recommended). The Indy node runtime is unchanged.
 
 2. Download this repository:
 
@@ -83,17 +94,25 @@ git clone https://github.com/bcgov/von-network.git
 cd von-network
 ```
 
-3. If using virtualenv, setup a virtual environment and activate it:
+3. Set up a virtual environment and activate it:
 
 ```bash
-virtualenv --python=python3.6 venv
+python3.15 -m venv venv
 source venv/bin/activate
 ```
 
 4. Install requirements:
 
+For running the web server/ledger browser:
+
 ```bash
-pip install -r server/requirements.txt
+pip install -r server/requirements-webserver.txt
+```
+
+Or, if you only want to run Indy nodes (minimal installation):
+
+```bash
+pip install -r server/requirements-node.txt
 ```
 
 5. Run the server, you can specify a genesis file, or a url from which to download a genesis file - you can also specify a seed for the DID to use to connect to this ledger:
@@ -112,6 +131,12 @@ For example to connect to the STN:
 
 ```bash
 GENESIS_URL=https://raw.githubusercontent.com/sovrin-foundation/sovrin/master/sovrin/pool_transactions_sandbox_genesis LEDGER_SEED=000000000000000000000IanCostanzo PORT=9000 python -m server.server
+```
+
+Run the web server compatibility tests after installing its requirements:
+
+```bash
+python -W default -m unittest server.test_webserver -v
 ```
 
 ## Running the Network on a VPS
@@ -262,6 +287,12 @@ It is possible to customize some of the aspects of the Ledger Browser at run-tim
 - `ENABLE_LEDGER_CACHE` [`True`]: Enables the ledger cache used for the built in ledger browsing features. Setting to `False` disables the cache, which is useful when you only want to use the browser for monitoring the nodes.
 
 - `ENABLE_BROWSER_ROUTES` [`True`]: Enables the ledger browser API used by the  built in ledger browsing features. Setting to `False` disables the ledger browser API, which is useful when you only want to use the browser for monitoring the nodes.
+
+- `VALIDATOR_STATUS_REFRESH_INTERVAL` [`300`]: Refreshes the validator status cache in the background at this interval, in seconds. `/status?validators=1` and `/status/text` serve the latest cached status.
+
+- `VALIDATOR_STATUS_MAX_AGE` [three times `VALIDATOR_STATUS_REFRESH_INTERVAL`]: Sets the age in seconds after which `/status?validators=1` marks cached validator data as stale.
+
+- `VALIDATOR_STATUS_RETRY_DELAY` [`30`]: Wait time in seconds before retrying a failed validator status refresh.
 
 - `DISPLAY_LEDGER_STATE` [`True`]: Enables the ledger state interface which contains the links to browse the state of the ledgers. Setting to `False` disables the interface.
 

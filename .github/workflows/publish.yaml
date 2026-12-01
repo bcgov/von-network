@@ -1,15 +1,19 @@
 name: Publish Container Images
-run-name: Publish Container ${{ inputs.tag || github.event.release.tag_name }} Images
+run-name: Publish Container ${{ inputs.tag || github.event.release.tag_name || github.sha }} Images
 
 on:
   release:
-    types: [published, edited]
+    types: [published]
   push:
     branches:
       - main
 
   workflow_dispatch:
     inputs:
+      tag:
+        description: 'Image tag to publish (for example, v1.2.3 or feature-abc-1234).'
+        required: true
+        type: string
       ref:
         description: 'Optional - The branch, tag or SHA to checkout.'
         required: false
@@ -22,18 +26,23 @@ on:
 
   workflow_call:
     inputs:
+      tag:
+        description: 'Optional image tag to publish.'
+        required: false
+        type: string
       ref:
         required: false
         type: string
       platforms:
         required: true
-        default: linux/amd64
         type: string
 
-# Ensure only the most recent workflow runs.
+permissions:
+  contents: read
+
 concurrency:
-  group: von-network
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   publish-image:
@@ -43,10 +52,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        imageName: [von-network-base]
+        imageName: [von-network-base, von-network-webserver]
         include:
           - imageName: von-network-base
             dockerFile: Dockerfile
+            context: .
+          - imageName: von-network-webserver
+            dockerFile: Dockerfile.webserver
             context: .
 
     runs-on: ubuntu-latest
@@ -56,11 +68,11 @@ jobs:
 
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Lowercase repo owner
         id: lowercase_repo_owner
-        uses: ASzc/change-string-case-action@v6
+        uses: ASzc/change-string-case-action@ecd1412d078f2e06e9eedcbaa6fcd988151c3f82 # v8
         with:
           string: ${{ github.repository_owner }}
 
@@ -68,6 +80,7 @@ jobs:
         uses: ./.github/actions/publish-image
         with:
           ref: ${{ inputs.ref || '' }}
+          tag: ${{ inputs.tag || '' }}
           registry: ghcr.io
           registry_username: ${{ github.actor }}
           registry_password: ${{ secrets.GITHUB_TOKEN }}

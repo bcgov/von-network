@@ -1,0 +1,39 @@
+FROM python:3.15.2-slim
+ARG user=indy
+ARG LOG_LEVEL=info
+
+ENV LOG_LEVEL=$LOG_LEVEL
+
+USER root
+# Indy VDR publishes glibc wheels, which cannot run on Alpine's musl libc.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    bash \
+    libstdc++6 && \
+    rm -rf /var/lib/apt/lists/*
+RUN useradd -m -u 1000 $user
+USER $user
+
+WORKDIR /home/$user
+
+# Copy only webserver-specific files and dependencies
+COPY --chown=$user:$user server/requirements-webserver.txt ./server/
+COPY --chown=$user:$user server/server.py ./server/
+COPY --chown=$user:$user server/anchor.py ./server/
+COPY --chown=$user:$user server/__init__.py ./server/
+COPY --chown=$user:$user server/utils.py ./server/
+COPY --chown=$user:$user server/static ./server/static
+COPY --chown=$user:$user config ./config
+COPY --chown=$user:$user scripts/start_webserver.sh ./scripts/
+
+# Install Python dependencies for webserver only
+USER root
+RUN python -m pip install --no-cache-dir -r server/requirements-webserver.txt
+USER $user
+
+RUN chmod +x scripts/start_webserver.sh
+
+EXPOSE 8000
+
+CMD ["bash", "-c", "./scripts/start_webserver.sh"]
+

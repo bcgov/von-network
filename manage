@@ -975,9 +975,11 @@ case "${COMMAND}" in
     ;;
   build)
       docker build $(initDockerBuildArgs) -t von-network-base .
+      docker build $(initDockerBuildArgs) -f Dockerfile.webserver -t von-network-webserver .
     ;;
   rebuild)
       docker build --no-cache --progress plain $(initDockerBuildArgs) -t von-network-base .
+      docker build --no-cache --progress plain $(initDockerBuildArgs) -f Dockerfile.webserver -t von-network-webserver .
     ;;
   dockerhost)
       echo -e \\n"DockerHost: ${DOCKERHOST}"\\n
