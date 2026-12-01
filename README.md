@@ -22,6 +22,7 @@ With the Ledger Browser (for example: [http://greenlight.bcovrin.vonx.io/](http:
 - The three ledger's of an Indy Network - Domain, Pool and Config (click the respective links)
 - The Genesis Transactions for the Indy Network instance.
   - In an Indy Agent, use the URL `<server>/genesis` to GET the genesis file to use in initializing the Agent.
+  - Genesis transactions are cached when the server starts. Restart the server after changing the pool's genesis data.
 
 By using the "Authenticate a new DID" part of the UI or posting the appropriate JSON to the VON-Network API (see an example script [here](https://github.com/bcgov/von-agent-template/blob/d1abcbeaa299ce6149570349848bb51716752457/init.sh#L90)), a new DID can be added to the Ledger. A known and published *Trust Anchor* DID is used to write the new DID to the Ledger.  This operation would not be permitted in this way on the Sovrin Main Network. However, it is a useful mechanism on sandbox Indy Networks used for testing.
 
@@ -262,6 +263,12 @@ It is possible to customize some of the aspects of the Ledger Browser at run-tim
 - `ENABLE_LEDGER_CACHE` [`True`]: Enables the ledger cache used for the built in ledger browsing features. Setting to `False` disables the cache, which is useful when you only want to use the browser for monitoring the nodes.
 
 - `ENABLE_BROWSER_ROUTES` [`True`]: Enables the ledger browser API used by the  built in ledger browsing features. Setting to `False` disables the ledger browser API, which is useful when you only want to use the browser for monitoring the nodes.
+
+- `VALIDATOR_STATUS_REFRESH_INTERVAL` [`300`]: Refreshes the validator status cache in the background at this interval, in seconds. `/status?validators=1` and `/status/text` serve the latest cached status.
+
+- `VALIDATOR_STATUS_MAX_AGE` [three times `VALIDATOR_STATUS_REFRESH_INTERVAL`]: Sets the age in seconds after which `/status?validators=1` marks cached validator data as stale.
+
+- `VALIDATOR_STATUS_RETRY_DELAY` [`30`]: Wait time in seconds before retrying a failed validator status refresh.
 
 - `DISPLAY_LEDGER_STATE` [`True`]: Enables the ledger state interface which contains the links to browse the state of the ledgers. Setting to `False` disables the interface.
 

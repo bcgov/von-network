@@ -210,6 +210,7 @@ class AnchorHandle:
         self._taa_accept: str = None
         self._taa_config_path = TAA_CONFIG
         self._verkey: str = None
+        self._genesis_txns: str = None
 
     async def _open_pool(self):
         self._pool = None
@@ -322,6 +323,7 @@ class AnchorHandle:
                 except AnchorException:
                     self._init_error = "Error initializing pool ledger"
                     raise
+            self._genesis_txns = await self._pool.get_transactions()
             if self._anonymous:
                 LOGGER.info("Running in anonymous mode")
             else:
@@ -348,6 +350,7 @@ class AnchorHandle:
     async def close(self):
         self._ready = False
         self._pool = None
+        self._genesis_txns = None
         await self._cache.close()
 
     @property
@@ -377,8 +380,7 @@ class AnchorHandle:
     async def get_genesis(self) -> str:
         if not self.ready:
             raise NotReadyException()
-        txns = await self._pool.get_transactions()
-        return txns
+        return self._genesis_txns
 
     async def get_latest_seqno(self, ledger_type):
         ledger_type = LedgerType.from_value(ledger_type)
@@ -637,7 +639,7 @@ class AnchorHandle:
 
         request = ledger.build_get_validator_info_request(self.did)
         node_data = await self.submit_request(request, as_action=True)
-        return format_validator_info(node_data)
+        return await run_thread(format_validator_info, node_data)
 
     @property
     def public_config(self):

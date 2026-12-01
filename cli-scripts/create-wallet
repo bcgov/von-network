@@ -22,7 +22,7 @@
 # walletName:
 #   - The name of the wallet to be imported.
 #   - Example; endorser_wallet
-# 
+#
 # storageType:
 #   - Optional - The wallet storage type.  Defaults to 'default'.
 #   - Remote Wallet Example; postgres_storage
@@ -41,7 +41,7 @@
 
 load-plugin library=libindystrgpostgres.so initializer=postgresstorage_init
 
-wallet create ${walletName} key storage_type=${storageType} storage_config=${storageConfig} storage_credentials=${storageCredentials}
+-wallet create ${walletName} key storage_type=${storageType} storage_config=${storageConfig} storage_credentials=${storageCredentials}
 wallet open ${walletName} key storage_credentials=${storageCredentials}
 did new seed
 did list
