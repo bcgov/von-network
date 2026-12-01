@@ -106,8 +106,9 @@ def format_validator_info(node_data):
                 data.pop("Memory_profiler", None)
                 data.pop("Hardware", None)
                 data.pop("Extractions", None)
-                if "View_change_status" in data:
-                    data["View_change_status"].pop("IC_queue", None)
+                view_change = data.get("Node_info", {}).get("View_change_status")
+                if view_change:
+                    view_change.pop("IC_queue", None)
                 if "Software" in data:
                     data["Software"].pop("Indy_packages", None)
                     data["Software"].pop("Installed_packages", None)

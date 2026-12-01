@@ -11,7 +11,12 @@ from indy_vdr import ledger, LedgerType
 import nacl.signing
 
 from . import server
-from .anchor import AnchorHandle, LedgerCache, nacl_seed_to_did
+from .anchor import (
+    AnchorHandle,
+    LedgerCache,
+    format_validator_info,
+    nacl_seed_to_did,
+)
 
 
 class WebserverCompatibilityTests(unittest.IsolatedAsyncioTestCase):
@@ -68,6 +73,25 @@ class WebserverCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 response = await client.get("/status/text")
                 self.assertEqual(response.status, 200)
                 self.assertIn("Node1", await response.text())
+
+    def test_format_validator_info_removes_ic_queue(self):
+        reply = {
+            "result": {
+                "data": {
+                    "Node_info": {
+                        "Name": "Node1",
+                        "View_change_status": {
+                            "IC_queue": {"100": {"Voters": {}}},
+                            "View_No": 3,
+                        },
+                    }
+                }
+            }
+        }
+        [data] = format_validator_info({"Node1": json.dumps(reply)})
+        self.assertEqual(
+            data["Node_info"]["View_change_status"], {"View_No": 3}
+        )
 
     async def test_cleanup_cancels_pending_initialization(self):
         started = asyncio.Event()
