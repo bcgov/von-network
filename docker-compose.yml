@@ -21,7 +21,7 @@ services:
   # Webserver
   #
   webserver:
-    image: von-network-base
+    image: von-network-webserver
     command: bash -c 'sleep 10 && ./scripts/start_webserver.sh'
     environment:
       - IP=${IP}

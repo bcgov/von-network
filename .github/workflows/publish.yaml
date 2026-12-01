@@ -43,10 +43,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        imageName: [von-network-base]
+        imageName: [von-network-base, von-network-webserver]
         include:
           - imageName: von-network-base
             dockerFile: Dockerfile
+            context: .
+          - imageName: von-network-webserver
+            dockerFile: Dockerfile.webserver
             context: .
 
     runs-on: ubuntu-latest

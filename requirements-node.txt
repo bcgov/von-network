@@ -1,0 +1,3 @@
+# Minimal dependencies for core node services
+# supervisor is needed for start_nodes.sh to run supervisord
+supervisor~=4.0.4

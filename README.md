@@ -7,6 +7,16 @@ A portable development level Indy Node network, including a Ledger Browser. The 
 
 `von-network` is being developed as part of the Verifiable Organizations Network (VON). For more information on VON see https://vonx.io.  Even, better - join in with what we are doing and contribute to VON, Aries and Indy communities.
 
+## Docker Images
+
+VON Network is published as two independent Docker images:
+
+- **`von-network-base`**: The core Indy node network container. This is a lightweight image containing only the dependencies needed to run Indy validator nodes. It does not include the web server or ledger browser components.
+
+- **`von-network-webserver`**: The web server and ledger browser container. This image is built on top of `von-network-base` and adds the additional dependencies needed to run the web UI and API (aiohttp, aiohttp-jinja2, aiosqlite, etc.). Use this image when you need the ledger browser and status monitoring UI.
+
+Both images are built from the `Dockerfile` and `Dockerfile.webserver` respectively and are automatically published to the GitHub Container Registry (ghcr.io). The `von-network-base` image can be used independently for node-only deployments, while `von-network-webserver` can be used for deployments that need the browser interface.
+
 # VON Network is Not a Production Level Indy Node Network
 
 VON Network is not a production level Indy Node network.  It was designed as a provisional network for development and testing purposes only.  It provides you with an exceptionally simple way to spin up an Indy Node network, but is lacking many of the features and safeguards needed for a production level network.
@@ -93,8 +103,16 @@ source venv/bin/activate
 
 4. Install requirements:
 
+For running the web server/ledger browser:
+
 ```bash
-pip install -r server/requirements.txt
+pip install -r server/requirements-webserver.txt
+```
+
+Or, if you only want to run Indy nodes (minimal installation):
+
+```bash
+pip install -r server/requirements-node.txt
 ```
 
 5. Run the server, you can specify a genesis file, or a url from which to download a genesis file - you can also specify a seed for the DID to use to connect to this ledger:
