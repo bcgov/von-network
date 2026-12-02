@@ -67,6 +67,11 @@ For examples of how to use this capability, refer to [Writing Transactions to a 
 
 The [tutorial about using VON Network](docs/UsingVONNetwork.md) has information on starting (and stopping) the network locally.
 
+Docker Compose 1.29 or newer is required. On startup, the one-shot
+`webserver-genesis` service uses the base Indy image to initialize the webserver's
+genesis data before the separate webserver image starts. Existing genesis data is
+reused; initialization is skipped when `GENESIS_URL` or `GENESIS_FILE` is supplied.
+
 ## Running the web server in Docker against another ledger
 
 
@@ -167,7 +172,7 @@ python -W default -m unittest server.test_webserver -v
     ```
 
     ```bash
-    curl -L https://github.com/docker/compose/releases/download/1.24.1/docker-compose-`uname -s`-`uname -m` -o /usr/local/bin/docker-compose
+    curl -L https://github.com/docker/compose/releases/download/1.29.2/docker-compose-`uname -s`-`uname -m` -o /usr/local/bin/docker-compose
     ```
 
     ```bash
