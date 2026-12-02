@@ -18,11 +18,38 @@ services:
       - ./tmp:/tmp
 
   #
+  # Initialize local webserver genesis data using the Indy node runtime.
+  #
+  webserver-genesis:
+    image: von-network-base
+    command:
+      - bash
+      - -ec
+      - |
+        if [ ! -f /home/indy/ledger/sandbox/pool_transactions_genesis ] && [ -z "$$GENESIS_URL" ] && [ -z "$$GENESIS_FILE" ]; then
+          ./scripts/init_genesis.sh
+        fi
+    environment:
+      - IP=${IP}
+      - IPS=${IPS}
+      - DOCKERHOST=${DOCKERHOST}
+      - GENESIS_URL=${GENESIS_URL}
+      - GENESIS_FILE=${GENESIS_FILE:-}
+    networks:
+      - von
+    volumes:
+      - webserver-cli:/home/indy/.indy-cli
+      - webserver-ledger:/home/indy/ledger
+
+  #
   # Webserver
   #
   webserver:
     image: von-network-webserver
     command: bash -c 'sleep 10 && ./scripts/start_webserver.sh'
+    depends_on:
+      webserver-genesis:
+        condition: service_completed_successfully
     environment:
       - IP=${IP}
       - IPS=${IPS}
@@ -30,6 +57,7 @@ services:
       - LOG_LEVEL=${LOG_LEVEL}
       - RUST_LOG=${RUST_LOG}
       - GENESIS_URL=${GENESIS_URL}
+      - GENESIS_FILE=${GENESIS_FILE:-}
       - LEDGER_SEED=${LEDGER_SEED}
       - LEDGER_CACHE_PATH=${LEDGER_CACHE_PATH}
       - MAX_FETCH=${MAX_FETCH:-50000}
