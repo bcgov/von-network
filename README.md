@@ -293,7 +293,9 @@ It is possible to customize some of the aspects of the Ledger Browser at run-tim
 
 - `ENABLE_BROWSER_ROUTES` [`True`]: Enables the ledger browser API used by the  built in ledger browsing features. Setting to `False` disables the ledger browser API, which is useful when you only want to use the browser for monitoring the nodes.
 
-- `VALIDATOR_STATUS_REFRESH_INTERVAL` [`300`]: Refreshes the validator status cache in the background at this interval, in seconds. `/status?validators=1` and `/status/text` serve the latest cached status.
+- `VALIDATOR_STATUS_POLL_INTERVAL` [`60`]: Queries validator status in the background at this interval, in seconds.
+
+- `VALIDATOR_STATUS_REFRESH_INTERVAL` [`300`]: Unconditionally refreshes the cached payload at this interval, in seconds, even if only time, throughput, rates, or durations have changed. The payload also refreshes sooner if non-time-derived information changes. Successful polls refresh cache age metadata.
 
 - `VALIDATOR_STATUS_MAX_AGE` [three times `VALIDATOR_STATUS_REFRESH_INTERVAL`]: Sets the age in seconds after which `/status?validators=1` marks cached validator data as stale.
 

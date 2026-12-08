@@ -39,6 +39,7 @@ LOGGER.info("DISPLAY_LEDGER_STATE is set to %s", DISPLAY_LEDGER_STATE)
 ENABLE_BROWSER_ROUTES = env_bool("ENABLE_BROWSER_ROUTES", "True")
 LOGGER.info("ENABLE_BROWSER_ROUTES is set to %s", ENABLE_BROWSER_ROUTES)
 
+VALIDATOR_STATUS_POLL_INTERVAL = int(os.getenv("VALIDATOR_STATUS_POLL_INTERVAL", "60"))
 VALIDATOR_STATUS_REFRESH_INTERVAL = int(
     os.getenv("VALIDATOR_STATUS_REFRESH_INTERVAL", "300")
 )
@@ -50,7 +51,8 @@ VALIDATOR_STATUS_MAX_AGE = int(
 )
 VALIDATOR_STATUS_RETRY_DELAY = int(os.getenv("VALIDATOR_STATUS_RETRY_DELAY", "30"))
 if (
-    VALIDATOR_STATUS_REFRESH_INTERVAL <= 0
+    VALIDATOR_STATUS_POLL_INTERVAL <= 0
+    or VALIDATOR_STATUS_REFRESH_INTERVAL <= 0
     or VALIDATOR_STATUS_MAX_AGE <= 0
     or VALIDATOR_STATUS_RETRY_DELAY <= 0
 ):
@@ -99,23 +101,63 @@ def render_validator_status(validators):
     return validators_json, "\n".join(text)
 
 
+def filter_volatile_validator_info(value):
+    if isinstance(value, dict):
+        filtered = {}
+        for key, item in value.items():
+            normalized_key = key.lower().replace("-", "_").replace(" ", "_")
+            if (
+                any(
+                    term in normalized_key
+                    for term in ("time", "duration", "throughput", "latency")
+                )
+                or normalized_key in ("average_per_second", "instances_started")
+            ):
+                continue
+            filtered[key] = filter_volatile_validator_info(item)
+        return filtered
+    if isinstance(value, list):
+        return [filter_volatile_validator_info(item) for item in value]
+    return value
+
+
 class ValidatorStatusCache:
     def __init__(self):
         self.snapshot = None
         self._refresh_lock = None
+        self._filtered_snapshot = None
+        self._last_payload_update = None
 
     async def refresh(self):
         if self._refresh_lock is None:
             self._refresh_lock = asyncio.Lock()
         async with self._refresh_lock:
             validators = await TRUST_ANCHOR.validator_info()
-            validators_json, text = await run_thread(render_validator_status, validators)
-            self.snapshot = {
-                "validators": validators,
-                "validators_json": validators_json,
-                "text": text,
-                "updated_at": datetime.now(timezone.utc),
-            }
+            filtered = filter_volatile_validator_info(validators)
+            updated_at = datetime.now(timezone.utc)
+            refresh_payload = (
+                self.snapshot is None
+                or filtered != self._filtered_snapshot
+                or self._last_payload_update is None
+                or (
+                    updated_at - self._last_payload_update
+                ).total_seconds()
+                >= VALIDATOR_STATUS_REFRESH_INTERVAL
+            )
+            if refresh_payload:
+                validators_json, text = await run_thread(
+                    render_validator_status, validators
+                )
+                self.snapshot = {
+                    "validators": validators,
+                    "validators_json": validators_json,
+                    "text": text,
+                    "updated_at": updated_at,
+                }
+                self._filtered_snapshot = filtered
+                self._last_payload_update = updated_at
+            else:
+                self.snapshot["updated_at"] = updated_at
 
 
 VALIDATOR_STATUS_CACHE = ValidatorStatusCache()
@@ -131,7 +173,7 @@ async def refresh_validator_status():
     while True:
         try:
             await VALIDATOR_STATUS_CACHE.refresh()
-            delay = VALIDATOR_STATUS_REFRESH_INTERVAL
+            delay = VALIDATOR_STATUS_POLL_INTERVAL
         except asyncio.CancelledError:
             raise
         except Exception:

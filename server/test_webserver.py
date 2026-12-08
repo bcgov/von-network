@@ -74,6 +74,63 @@ class WebserverCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 200)
                 self.assertIn("Node1", await response.text())
 
+    async def test_validator_cache_ignores_volatile_changes(self):
+        def validator_info(update_time, uptime, throughput, duration, txn_count):
+            return [
+                {
+                    "Node_info": {
+                        "Name": "Node1",
+                        "Update_time": update_time,
+                        "Metrics": {
+                            "uptime": uptime,
+                            "average-per-second": {
+                                "write-transactions": throughput
+                            },
+                            "ordered request durations": {"0": duration},
+                            "transaction-count": {"ledger": txn_count},
+                        },
+                    }
+                }
+            ]
+
+        original = validator_info("first", 10, 1, 2, 100)
+        volatile_change = validator_info("second", 20, 3, 4, 100)
+        substantive_change = validator_info("third", 30, 5, 6, 101)
+        periodic_refresh = validator_info("fourth", 40, 7, 8, 101)
+        anchor = AsyncMock()
+        anchor.validator_info.side_effect = [
+            original,
+            volatile_change,
+            substantive_change,
+            periodic_refresh,
+        ]
+        cache = server.ValidatorStatusCache()
+        updated_at = [
+            datetime(2026, 1, 1, 0, minute, tzinfo=timezone.utc)
+            for minute in (0, 1, 2, 7)
+        ]
+        with patch.object(server, "TRUST_ANCHOR", anchor), patch.object(
+            server, "datetime"
+        ) as mock_datetime, patch.object(
+            server, "VALIDATOR_STATUS_REFRESH_INTERVAL", 300
+        ):
+            mock_datetime.now.side_effect = updated_at
+            await cache.refresh()
+            original_json = cache.snapshot["validators_json"]
+
+            await cache.refresh()
+            self.assertEqual(cache.snapshot["validators"], original)
+            self.assertEqual(cache.snapshot["validators_json"], original_json)
+            self.assertEqual(cache.snapshot["updated_at"], updated_at[1])
+
+            await cache.refresh()
+            self.assertEqual(cache.snapshot["validators"], substantive_change)
+            self.assertEqual(cache.snapshot["updated_at"], updated_at[2])
+
+            await cache.refresh()
+            self.assertEqual(cache.snapshot["validators"], periodic_refresh)
+            self.assertEqual(cache.snapshot["updated_at"], updated_at[3])
+
     def test_format_validator_info_removes_ic_queue(self):
         reply = {
             "result": {
