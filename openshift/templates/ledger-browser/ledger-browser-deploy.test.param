@@ -6,8 +6,8 @@
 # NAME=candy-monitor
 # SUFFIX=
 # IMAGE_REGISTRY=ghcr.io/bcgov
-# IMAGE_NAME=von-network-base
-# IMAGE_TAG=1.10
+# IMAGE_NAME=von-network-webserver
+# IMAGE_TAG=1.12.0
 FQDN_HOST_NAME=test.candy-monitor.digitaltrust.gov.bc.ca
 CERTBOT_MANAGED_ROUTE=true
 LEDGER_INSTANCE_NAME=CANdy-Test
