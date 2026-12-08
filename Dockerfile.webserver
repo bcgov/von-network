@@ -11,7 +11,10 @@ RUN apt-get update && \
     bash \
     libstdc++6 && \
     rm -rf /var/lib/apt/lists/*
-RUN useradd -m -u 1000 $user
+# OpenShift runs arbitrary UIDs with access through the root group.
+RUN useradd -m -u 1000 $user && \
+    chown $user:root /home/$user && \
+    chmod g=u /home/$user
 USER $user
 
 WORKDIR /home/$user

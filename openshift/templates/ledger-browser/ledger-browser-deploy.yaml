@@ -195,7 +195,7 @@ parameters:
     displayName: Image Tag
     description: The tag of the image to use for this resource.
     required: true
-    value: '1.12.0'
+    value: '1.12.1'
 
 
   - name: FQDN_HOST_NAME
